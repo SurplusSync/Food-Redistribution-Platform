@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet'
@@ -111,20 +111,41 @@ export default function AddFood() {
         return { expired: false, futureTime: false, hours, minutes }
     }
 
+    const [, refreshTime] = useReducer((tick: number) => tick + 1, 0)
+    useEffect(() => {
+        if (!formData.preparationTime || !formData.foodType) return
+
+        // datetime-local uses minute precision. Align updates to the next minute.
+        let timer: number
+        const schedule = () => {
+            timer = window.setTimeout(() => {
+                refreshTime()
+                schedule()
+            }, 60000 - Date.now() % 60000)
+        }
+        schedule()
+        window.addEventListener('focus', refreshTime)
+        return () => {
+            window.clearTimeout(timer)
+            window.removeEventListener('focus', refreshTime)
+        }
+    }, [formData.preparationTime, formData.foodType])
+
     const timeStatus = getRemainingTime()
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
         setError(null)
 
-        // Check if time is in the future
-        if (timeStatus?.futureTime) {
+        // Background tabs can delay timers. Validate again at submission.
+        const currentStatus = getRemainingTime()
+        if (currentStatus?.futureTime) {
             setError(t('prepTimeError'))
             return
         }
 
         // Validate time safety
-        if (timeStatus?.expired) {
+        if (currentStatus?.expired) {
             setError(t('exceededSafeWindow', { foodType: formData.foodType, hours: selectedFoodType?.expiryHours }))
             return
         }
